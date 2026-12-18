@@ -1,0 +1,20 @@
+# secrets & generated files
+config.env
+*.pem
+infra/terraform/.keys/
+infra/terraform/.terraform/
+infra/terraform/*.tfstate*
+infra/terraform/.terraform.lock.hcl
+infra/ansible/inventory.ini
+infra/ansible/.secrets/
+
+# node / build output
+node_modules/
+dist/
+coverage/
+reports/
+build/
+.scannerwork/
+__pycache__/
+*.log
+.DS_Store

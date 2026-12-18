@@ -1,0 +1,39 @@
+# Local run of the full 3-tier app on your laptop (no Kubernetes needed):
+#   docker compose up --build      ->  http://localhost:8080
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: hisaab
+      POSTGRES_PASSWORD: hisaab
+      POSTGRES_DB: hisaab
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hisaab"]
+      interval: 5s
+      retries: 10
+
+  backend:
+    build: ./app/backend
+    environment:
+      DB_HOST: db
+      DB_USER: hisaab
+      DB_PASSWORD: hisaab
+      DB_NAME: hisaab
+      APP_VERSION: local
+    depends_on:
+      db:
+        condition: service_healthy
+
+  frontend:
+    build: ./app/frontend
+    environment:
+      BACKEND_URL: http://backend:5000
+    ports:
+      - "8080:8080"
+    depends_on:
+      - backend
+
+volumes:
+  db-data:
