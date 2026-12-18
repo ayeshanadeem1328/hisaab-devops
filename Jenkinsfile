@@ -64,7 +64,7 @@ pipeline {
                         -v "$CACHE_DIR/sonar":/tmp/sonar -e SONAR_USER_HOME=/tmp/sonar \
                         -e SONAR_HOST_URL="$SONAR_HOST_URL" -e SONAR_TOKEN="$SONAR_AUTH_TOKEN" \
                         sonarsource/sonar-scanner-cli \
-                        -Dsonar.projectVersion="$IMAGE_TAG"
+                        -Dsonar.working.directory=/usr/src/.scannerwork -Dsonar.projectVersion="$IMAGE_TAG"
                     '''
                 }
             }
