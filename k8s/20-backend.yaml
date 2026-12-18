@@ -1,0 +1,83 @@
+# ---------------- Business tier: Node.js API ----------------
+# __DOCKERHUB_USER__ and __IMAGE_TAG__ are replaced by the Jenkins pipeline at deploy time.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hisaab-backend
+  namespace: hisaab
+  labels: { app: hisaab-backend, tier: backend }
+spec:
+  replicas: 2
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }   # zero-downtime deploys
+  selector:
+    matchLabels: { app: hisaab-backend }
+  template:
+    metadata:
+      labels: { app: hisaab-backend, tier: backend }
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: backend
+          image: __DOCKERHUB_USER__/hisaab-backend:__IMAGE_TAG__
+          imagePullPolicy: IfNotPresent
+          ports:
+            - { name: http, containerPort: 5000 }
+          env:
+            - { name: DB_HOST, value: hisaab-db }
+            - { name: DB_NAME, value: hisaab }
+            - name: DB_USER
+              valueFrom: { secretKeyRef: { name: hisaab-db, key: username } }
+            - name: DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: hisaab-db, key: password } }
+            - { name: APP_VERSION, value: "__IMAGE_TAG__" }
+            - { name: GIT_COMMIT, value: "__GIT_COMMIT__" }
+          readinessProbe:
+            httpGet: { path: /api/health, port: http }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /api/health/live, port: http }
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 100m, memory: 96Mi }
+            limits: { cpu: 500m, memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: hisaab-backend
+  namespace: hisaab
+  labels: { app: hisaab-backend, tier: backend }
+spec:
+  selector: { app: hisaab-backend }
+  ports:
+    - { name: http, port: 5000, targetPort: http }
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: hisaab-backend
+  namespace: hisaab
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: hisaab-backend
+  minReplicas: 2
+  maxReplicas: 6
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: { type: Utilization, averageUtilization: 60 }

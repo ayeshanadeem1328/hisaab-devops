@@ -1,0 +1,20 @@
+- name: Helm values for kube-prometheus-stack
+  ansible.builtin.template:
+    src: kube-prometheus-stack-values.yaml.j2
+    dest: /home/ubuntu/kube-prometheus-stack-values.yaml
+    owner: ubuntu
+    mode: "0600"
+  no_log: true
+
+- name: Install / upgrade Prometheus + Grafana + Alertmanager
+  ansible.builtin.shell: |
+    helm upgrade --install prometheus kube-prometheus-stack \
+      --repo https://prometheus-community.github.io/helm-charts \
+      --version {{ kube_prometheus_stack_version }} \
+      --namespace monitoring --create-namespace \
+      -f /home/ubuntu/kube-prometheus-stack-values.yaml \
+      --wait --timeout 10m
+  environment:
+    KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+  register: helm_out
+  changed_when: "'has been upgraded' in helm_out.stdout or 'STATUS: deployed' in helm_out.stdout"

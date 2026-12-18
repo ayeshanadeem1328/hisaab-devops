@@ -1,0 +1,24 @@
+- name: Install Docker engine and Compose plugin (Ubuntu packages)
+  ansible.builtin.apt:
+    name: [docker.io, docker-compose-v2, docker-buildx]
+    state: present
+
+- name: Docker service is running and enabled
+  ansible.builtin.service:
+    name: docker
+    state: started
+    enabled: true
+
+- name: Let the ubuntu user run docker without sudo
+  ansible.builtin.user:
+    name: ubuntu
+    groups: docker
+    append: true
+
+- name: Log in to Docker Hub (higher pull limits + lets us push)
+  ansible.builtin.shell: |
+    echo "$TOKEN" | docker login -u "{{ dockerhub_user }}" --password-stdin
+  environment:
+    TOKEN: "{{ dockerhub_token }}"
+  changed_when: false
+  no_log: true

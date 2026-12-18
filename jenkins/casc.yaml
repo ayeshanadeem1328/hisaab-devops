@@ -1,0 +1,84 @@
+# Jenkins Configuration as Code: users, credentials, SonarQube server and the pipeline job.
+# ${...} values come from /opt/devops/jenkins/jenkins.env written by Ansible.
+jenkins:
+  systemMessage: "Hisaab DevOps platform - configured automatically by Ansible + Jenkins Configuration as Code"
+  numExecutors: 2
+  mode: NORMAL
+  securityRealm:
+    local:
+      allowsSignup: false
+      users:
+        - id: "${JENKINS_ADMIN_USER}"
+          name: "Administrator"
+          password: "${JENKINS_ADMIN_PASSWORD}"
+  authorizationStrategy:
+    loggedInUsersCanDoAnything:
+      allowAnonymousRead: false
+  crumbIssuer:
+    standard:
+      excludeClientIPFromCrumb: true
+  globalNodeProperties:
+    - envVars:
+        env:
+          - key: DOCKERHUB_USER
+            value: "${DOCKERHUB_USER}"
+          - key: APP_URL
+            value: "${APP_URL}"
+
+credentials:
+  system:
+    domainCredentials:
+      - credentials:
+          - usernamePassword:
+              scope: GLOBAL
+              id: dockerhub
+              description: "Docker Hub access token (push images)"
+              username: "${DOCKERHUB_USER}"
+              password: "${DOCKERHUB_TOKEN}"
+          - string:
+              scope: GLOBAL
+              id: sonar-token
+              description: "SonarQube analysis token"
+              secret: "${SONAR_TOKEN}"
+
+unclassified:
+  location:
+    url: "${JENKINS_URL}"
+  sonarGlobalConfiguration:
+    buildWrapperEnabled: true
+    installations:
+      - name: "sonarqube"
+        serverUrl: "http://localhost:9000"
+        credentialsId: "sonar-token"
+  timestamper:
+    allPipelines: true
+
+jobs:
+  - script: |
+      pipelineJob('hisaab-cicd') {
+        description('Hisaab 3-tier app: test -> SonarQube -> Trivy -> build -> push -> deploy to Kubernetes -> Selenium E2E')
+        properties {
+          pipelineTriggers {
+            triggers {
+              githubPush()
+            }
+          }
+        }
+        logRotator {
+          numToKeep(20)
+        }
+        definition {
+          cpsScm {
+            scm {
+              git {
+                remote {
+                  url('${REPO_URL}')
+                }
+                branch('*/${GIT_BRANCH}')
+              }
+            }
+            scriptPath('Jenkinsfile')
+            lightweight(true)
+          }
+        }
+      }

@@ -1,0 +1,17 @@
+# Jenkins runs on the host network so it can reach SonarQube (localhost:9000),
+# Kubernetes (localhost:6443) and the deployed app (localhost:30080).
+services:
+  jenkins:
+    build: ./build
+    image: hisaab-jenkins:latest
+    network_mode: host
+    env_file: jenkins.env
+    group_add:
+      - "{{ docker_gid }}"
+    volumes:
+      # same path inside and outside, so `docker run -v $WORKSPACE:...` works from pipelines
+      - {{ jenkins_home }}:{{ jenkins_home }}
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      JENKINS_HOME: {{ jenkins_home }}
+    restart: unless-stopped

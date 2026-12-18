@@ -1,0 +1,70 @@
+# ---------------- Presentation tier: React app on nginx ----------------
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hisaab-frontend
+  namespace: hisaab
+  labels: { app: hisaab-frontend, tier: frontend }
+spec:
+  replicas: 2
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  selector:
+    matchLabels: { app: hisaab-frontend }
+  template:
+    metadata:
+      labels: { app: hisaab-frontend, tier: frontend }
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: frontend
+          image: __DOCKERHUB_USER__/hisaab-frontend:__IMAGE_TAG__
+          imagePullPolicy: IfNotPresent
+          ports:
+            - { name: http, containerPort: 8080 }
+          env:
+            - { name: BACKEND_URL, value: "http://hisaab-backend:5000" }
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 50m, memory: 32Mi }
+            limits: { cpu: 300m, memory: 128Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+
+        # sidecar: turns nginx stub_status into Prometheus metrics (requests, active connections)
+        - name: nginx-exporter
+          image: nginx/nginx-prometheus-exporter:1.4.0
+          args: ["--nginx.scrape-uri=http://localhost:8081/stub_status"]
+          ports:
+            - { name: metrics, containerPort: 9113 }
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { cpu: 50m, memory: 32Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: hisaab-frontend
+  namespace: hisaab
+  labels: { app: hisaab-frontend, tier: frontend }
+spec:
+  type: NodePort
+  selector: { app: hisaab-frontend }
+  ports:
+    - { name: http, port: 80, targetPort: http, nodePort: 30080 }
+    - { name: metrics, port: 9113, targetPort: metrics }

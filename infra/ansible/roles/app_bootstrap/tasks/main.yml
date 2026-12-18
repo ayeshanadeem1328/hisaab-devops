@@ -1,0 +1,22 @@
+- name: Namespace for the Hisaab application
+  ansible.builtin.command: k3s kubectl apply -f -
+  args:
+    stdin: |
+      apiVersion: v1
+      kind: Namespace
+      metadata:
+        name: hisaab
+  register: ns
+  changed_when: "'created' in ns.stdout"
+
+- name: Database credentials as a Kubernetes Secret (never stored in Git)
+  ansible.builtin.shell: |
+    k3s kubectl -n hisaab create secret generic hisaab-db \
+      --from-literal=username=hisaab \
+      --from-literal=password="$DB_PASSWORD" \
+      --dry-run=client -o yaml | k3s kubectl apply -f -
+  environment:
+    DB_PASSWORD: "{{ db_password }}"
+  register: secret
+  changed_when: "'created' in secret.stdout or 'configured' in secret.stdout"
+  no_log: true

@@ -1,0 +1,22 @@
+# All values come from config.env (exported by scripts/up.sh). Nothing secret is stored in Git.
+github_user: "{{ lookup('env', 'GITHUB_USER') }}"
+github_repo: "{{ lookup('env', 'GITHUB_REPO') | default('hisaab-devops', true) }}"
+git_branch: "{{ lookup('env', 'GIT_BRANCH') | default('main', true) }}"
+repo_url: "https://github.com/{{ github_user }}/{{ github_repo }}.git"
+
+dockerhub_user: "{{ lookup('env', 'DOCKERHUB_USER') }}"
+dockerhub_token: "{{ lookup('env', 'DOCKERHUB_TOKEN') }}"
+
+# one admin password for Jenkins, SonarQube and Grafana (must be 12+ chars, upper, lower, digit, symbol)
+admin_user: admin
+admin_password: "{{ lookup('env', 'ADMIN_PASSWORD') }}"
+
+# random DB password, generated once and kept in infra/ansible/.secrets (git-ignored)
+db_password: "{{ lookup('password', playbook_dir + '/.secrets/db_password length=24 chars=ascii_letters,digits') }}"
+
+public_ip: "{{ ansible_host }}"
+tools_dir: /opt/devops
+jenkins_home: /var/jenkins_home
+
+k3s_version: v1.31.4+k3s1
+kube_prometheus_stack_version: "67.9.0"

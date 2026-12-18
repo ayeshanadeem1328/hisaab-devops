@@ -1,0 +1,86 @@
+- name: Jenkins folders
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner }}"
+    group: "{{ item.owner }}"
+    mode: "0755"
+  loop:
+    - { path: "{{ tools_dir }}/jenkins/build", owner: root }
+    - { path: "{{ jenkins_home }}", owner: "1000" }
+    - { path: "{{ jenkins_home }}/.kube", owner: "1000" }
+
+- name: Copy Jenkins image definition (Dockerfile, plugins, JCasC) from the repo
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../../jenkins/{{ item }}"
+    dest: "{{ tools_dir }}/jenkins/build/{{ item }}"
+    mode: "0644"
+  loop: [Dockerfile, plugins.txt, casc.yaml]
+  register: jenkins_image
+
+- name: Kubeconfig for Jenkins (so the pipeline can deploy)
+  ansible.builtin.copy:
+    src: /etc/rancher/k3s/k3s.yaml
+    dest: "{{ jenkins_home }}/.kube/config"
+    remote_src: true
+    owner: "1000"
+    group: "1000"
+    mode: "0600"
+
+- name: Docker group id on the host
+  ansible.builtin.command: getent group docker
+  register: docker_group
+  changed_when: false
+
+- name: Read SonarQube token
+  ansible.builtin.slurp:
+    src: "{{ tools_dir }}/.sonar_token"
+  register: sonar_token_file
+  no_log: true
+
+- name: Jenkins environment file (secrets, 0600)
+  ansible.builtin.template:
+    src: jenkins.env.j2
+    dest: "{{ tools_dir }}/jenkins/jenkins.env"
+    mode: "0600"
+  vars:
+    sonar_token: "{{ sonar_token_file.content | b64decode }}"
+  register: jenkins_env
+  no_log: true
+
+- name: Jenkins compose file
+  ansible.builtin.template:
+    src: compose.yml.j2
+    dest: "{{ tools_dir }}/jenkins/compose.yml"
+    mode: "0644"
+  vars:
+    docker_gid: "{{ docker_group.stdout.split(':')[2] }}"
+  register: jenkins_compose
+
+- name: Build the Jenkins image and start it (plugin download takes a few minutes the first time)
+  ansible.builtin.command: docker compose up -d --build {{ '--force-recreate' if (jenkins_env.changed or jenkins_image.changed or jenkins_compose.changed) else '' }}
+  args:
+    chdir: "{{ tools_dir }}/jenkins"
+  register: jenkins_up
+  changed_when: "'Started' in jenkins_up.stderr or 'Recreated' in jenkins_up.stderr"
+
+- name: Wait for Jenkins to answer
+  ansible.builtin.uri:
+    url: http://localhost:8080/login
+    status_code: 200
+  register: jenkins_login
+  until: jenkins_login.status == 200
+  retries: 60
+  delay: 5
+
+- name: Wait until the pipeline job has been created by JCasC
+  ansible.builtin.uri:
+    url: http://localhost:8080/job/hisaab-cicd/api/json
+    url_username: "{{ admin_user }}"
+    url_password: "{{ admin_password }}"
+    force_basic_auth: true
+  register: job
+  until: job.status == 200
+  retries: 30
+  delay: 5
+  no_log: true

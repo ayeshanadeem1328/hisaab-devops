@@ -1,0 +1,40 @@
+# Configures the EC2 server created by Terraform, from bare Ubuntu to a full DevOps platform.
+#   ansible-playbook site.yml
+- name: Pre-flight checks (on your laptop)
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Required settings from config.env are present
+      ansible.builtin.assert:
+        that:
+          - lookup('env', item) | length > 0
+        fail_msg: "{{ item }} is empty - fill it in config.env"
+        quiet: true
+      loop: [GITHUB_USER, DOCKERHUB_USER, DOCKERHUB_TOKEN, ADMIN_PASSWORD]
+
+    - name: Admin password is strong enough for SonarQube
+      ansible.builtin.assert:
+        that:
+          - lookup('env', 'ADMIN_PASSWORD') | length >= 12
+          - lookup('env', 'ADMIN_PASSWORD') is regex('[A-Z]')
+          - lookup('env', 'ADMIN_PASSWORD') is regex('[a-z]')
+          - lookup('env', 'ADMIN_PASSWORD') is regex('[0-9]')
+          - lookup('env', 'ADMIN_PASSWORD') is regex('[^A-Za-z0-9]')
+          - lookup('env', 'ADMIN_PASSWORD') is not regex('[$\'"` \\\\]')
+        fail_msg: >-
+          ADMIN_PASSWORD needs 12+ characters with upper, lower, digit and a symbol like @ # ! -
+          and must not contain $ quotes backslash or spaces (e.g. Hisaab@Devops2026)
+        quiet: true
+
+- name: Build the DevOps platform
+  hosts: devops
+  become: true
+  roles:
+    - common        # packages, swap, kernel settings
+    - docker        # Docker engine + Docker Hub login
+    - k3s           # lightweight Kubernetes + Helm
+    - monitoring    # Prometheus + Grafana + Alertmanager (kube-prometheus-stack)
+    - app_bootstrap # namespace + DB secret for the Hisaab app
+    - sonarqube     # SonarQube + PostgreSQL, admin password, token, quality gate
+    - jenkins       # Jenkins with plugins, credentials and pipeline job pre-configured

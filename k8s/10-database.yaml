@@ -1,0 +1,86 @@
+# ---------------- Data tier: PostgreSQL 16 ----------------
+# The password lives in the Secret "hisaab-db" which Ansible creates on the server,
+# so no password is ever committed to Git.
+apiVersion: v1
+kind: Service
+metadata:
+  name: hisaab-db
+  namespace: hisaab
+  labels: { app: hisaab-db, tier: database }
+spec:
+  clusterIP: None            # headless service for the StatefulSet
+  selector: { app: hisaab-db }
+  ports:
+    - { name: postgres, port: 5432, targetPort: 5432 }
+    - { name: metrics, port: 9187, targetPort: 9187 }
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: hisaab-db
+  namespace: hisaab
+  labels: { app: hisaab-db, tier: database }
+spec:
+  serviceName: hisaab-db
+  replicas: 1
+  selector:
+    matchLabels: { app: hisaab-db }
+  template:
+    metadata:
+      labels: { app: hisaab-db, tier: database }
+    spec:
+      securityContext:
+        fsGroup: 70
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          ports:
+            - containerPort: 5432
+          env:
+            - name: POSTGRES_DB
+              value: hisaab
+            - name: POSTGRES_USER
+              valueFrom: { secretKeyRef: { name: hisaab-db, key: username } }
+            - name: POSTGRES_PASSWORD
+              valueFrom: { secretKeyRef: { name: hisaab-db, key: password } }
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+          readinessProbe:
+            exec: { command: ["sh", "-c", "pg_isready -U \"$POSTGRES_USER\" -d hisaab"] }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            exec: { command: ["sh", "-c", "pg_isready -U \"$POSTGRES_USER\" -d hisaab"] }
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { cpu: 500m, memory: 512Mi }
+
+        # sidecar: exposes database metrics (connections, size, transactions) to Prometheus
+        - name: postgres-exporter
+          image: quay.io/prometheuscommunity/postgres-exporter:v0.16.0
+          ports:
+            - { name: metrics, containerPort: 9187 }
+          env:
+            - name: DATA_SOURCE_URI
+              value: "localhost:5432/hisaab?sslmode=disable"
+            - name: DATA_SOURCE_USER
+              valueFrom: { secretKeyRef: { name: hisaab-db, key: username } }
+            - name: DATA_SOURCE_PASS
+              valueFrom: { secretKeyRef: { name: hisaab-db, key: password } }
+          resources:
+            requests: { cpu: 20m, memory: 32Mi }
+            limits: { cpu: 100m, memory: 64Mi }
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        storageClassName: local-path   # k3s built-in provisioner
+        resources:
+          requests:
+            storage: 2Gi

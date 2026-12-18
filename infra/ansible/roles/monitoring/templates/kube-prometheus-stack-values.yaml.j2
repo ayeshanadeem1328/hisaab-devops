@@ -1,0 +1,63 @@
+# kube-prometheus-stack tuned for a single k3s node.
+prometheus:
+  service:
+    type: NodePort
+    nodePort: 30090
+  prometheusSpec:
+    retention: 7d
+    # pick up ServiceMonitors / PrometheusRules from every namespace, not only Helm-labelled ones
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    resources:
+      requests: { cpu: 200m, memory: 512Mi }
+      limits: { memory: 1536Mi }
+    # Jenkins runs in Docker on the host, so scrape it directly
+    additionalScrapeConfigs:
+      - job_name: jenkins
+        metrics_path: /prometheus/
+        static_configs:
+          - targets: ["{{ private_ip }}:8080"]
+            labels: { service: jenkins }
+
+alertmanager:
+  service:
+    type: NodePort
+    nodePort: 30093
+
+grafana:
+  adminUser: {{ admin_user }}
+  adminPassword: "{{ admin_password }}"
+  service:
+    type: NodePort
+    nodePort: 30300
+  defaultDashboardsTimezone: Asia/Karachi
+  sidecar:
+    dashboards:
+      enabled: true
+      label: grafana_dashboard
+      searchNamespace: ALL
+  # also import the community dashboard used in the lab (17685) for comparison
+  dashboardProviders:
+    dashboardproviders.yaml:
+      apiVersion: 1
+      providers:
+        - name: community
+          orgId: 1
+          folder: Community
+          type: file
+          disableDeletion: false
+          options:
+            path: /var/lib/grafana/dashboards/community
+  dashboards:
+    community:
+      k8s-deployments:
+        gnetId: 17685
+        revision: 1
+        datasource: Prometheus
+
+# k3s bundles these components inside one binary; scraping them separately only creates false alerts
+kubeControllerManager: { enabled: false }
+kubeScheduler: { enabled: false }
+kubeProxy: { enabled: false }
+kubeEtcd: { enabled: false }

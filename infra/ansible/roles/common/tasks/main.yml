@@ -1,0 +1,37 @@
+- name: Wait until cloud-init has finished (apt is locked until then)
+  ansible.builtin.command: cloud-init status --wait
+  changed_when: false
+
+- name: Set timezone to Asia/Karachi
+  community.general.timezone:
+    name: Asia/Karachi
+
+- name: Install base packages
+  ansible.builtin.apt:
+    name: [curl, git, jq, unzip, ca-certificates, gnupg, python3-pip, htop]
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Create a 4 GB swap file (safety net for memory spikes during builds)
+  ansible.builtin.command: >
+    sh -c "fallocate -l 4G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile"
+  args:
+    creates: /swapfile
+
+- name: Keep swap on after reboot
+  ansible.builtin.lineinfile:
+    path: /etc/fstab
+    line: "/swapfile none swap sw 0 0"
+
+- name: Kernel settings required by SonarQube (Elasticsearch) and Kubernetes
+  ansible.posix.sysctl:
+    name: "{{ item.key }}"
+    value: "{{ item.value }}"
+    sysctl_file: /etc/sysctl.d/99-devops.conf
+    reload: true
+  loop:
+    - { key: vm.max_map_count, value: "524288" }
+    - { key: fs.file-max, value: "131072" }
+    - { key: vm.swappiness, value: "10" }
+    - { key: fs.inotify.max_user_instances, value: "512" }

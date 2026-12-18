@@ -1,0 +1,22 @@
+# Defence in depth: only the API pods may talk to PostgreSQL,
+# and only Prometheus (monitoring namespace) may read the DB metrics.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: db-allow-backend-only
+  namespace: hisaab
+spec:
+  podSelector:
+    matchLabels: { app: hisaab-db }
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: { app: hisaab-backend }
+      ports:
+        - { protocol: TCP, port: 5432 }
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: monitoring }
+      ports:
+        - { protocol: TCP, port: 9187 }

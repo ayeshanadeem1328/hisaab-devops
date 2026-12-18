@@ -1,0 +1,173 @@
+- name: SonarQube folder
+  ansible.builtin.file:
+    path: "{{ tools_dir }}/sonarqube"
+    state: directory
+    mode: "0755"
+
+- name: SonarQube compose file
+  ansible.builtin.template:
+    src: compose.yml.j2
+    dest: "{{ tools_dir }}/sonarqube/compose.yml"
+    mode: "0600"
+  vars:
+    sonar_db_password: "{{ lookup('password', playbook_dir + '/.secrets/sonar_db_password length=24 chars=ascii_letters,digits') }}"
+
+- name: Start SonarQube
+  ansible.builtin.command: docker compose up -d
+  args:
+    chdir: "{{ tools_dir }}/sonarqube"
+  register: sq_up
+  changed_when: "'Started' in sq_up.stderr or 'Created' in sq_up.stderr"
+
+- name: Wait until SonarQube reports status UP (first start takes 2-3 minutes)
+  ansible.builtin.uri:
+    url: http://localhost:9000/api/system/status
+    return_content: true
+  register: sq_status
+  until: sq_status.json is defined and sq_status.json.status == 'UP'
+  retries: 60
+  delay: 10
+
+- name: Replace the default admin/admin password
+  ansible.builtin.uri:
+    url: http://localhost:9000/api/users/change_password
+    method: POST
+    url_username: admin
+    url_password: admin
+    force_basic_auth: true
+    body_format: form-urlencoded
+    body:
+      login: admin
+      previousPassword: admin
+      password: "{{ admin_password }}"
+    status_code: [204, 401] # 401 = already changed on an earlier run
+  no_log: true
+
+- name: Check that our admin password works
+  ansible.builtin.uri:
+    url: http://localhost:9000/api/authentication/validate
+    url_username: admin
+    url_password: "{{ admin_password }}"
+    force_basic_auth: true
+  register: sq_auth
+  failed_when: not sq_auth.json.valid
+  no_log: true
+
+# ---------- token for Jenkins (created once, kept on the server) ----------
+- name: Is there already a Jenkins token?
+  ansible.builtin.stat:
+    path: "{{ tools_dir }}/.sonar_token"
+  register: token_file
+
+- name: Remove any stale token named jenkins
+  ansible.builtin.uri:
+    url: http://localhost:9000/api/user_tokens/revoke
+    method: POST
+    url_username: admin
+    url_password: "{{ admin_password }}"
+    force_basic_auth: true
+    body_format: form-urlencoded
+    body: { name: jenkins }
+    status_code: [204, 404]
+  when: not token_file.stat.exists
+  no_log: true
+
+- name: Generate analysis token for Jenkins
+  ansible.builtin.uri:
+    url: http://localhost:9000/api/user_tokens/generate
+    method: POST
+    url_username: admin
+    url_password: "{{ admin_password }}"
+    force_basic_auth: true
+    body_format: form-urlencoded
+    body: { name: jenkins }
+  register: new_token
+  when: not token_file.stat.exists
+  no_log: true
+
+- name: Save token on the server
+  ansible.builtin.copy:
+    content: "{{ new_token.json.token }}"
+    dest: "{{ tools_dir }}/.sonar_token"
+    mode: "0600"
+  when: not token_file.stat.exists
+  no_log: true
+
+# ---------- webhook so Jenkins' "Quality Gate" stage gets the verdict ----------
+- name: List SonarQube webhooks
+  ansible.builtin.uri:
+    url: http://localhost:9000/api/webhooks/list
+    url_username: admin
+    url_password: "{{ admin_password }}"
+    force_basic_auth: true
+  register: hooks
+  no_log: true
+
+- name: Create Jenkins webhook in SonarQube
+  ansible.builtin.uri:
+    url: http://localhost:9000/api/webhooks/create
+    method: POST
+    url_username: admin
+    url_password: "{{ admin_password }}"
+    force_basic_auth: true
+    body_format: form-urlencoded
+    body:
+      name: jenkins
+      url: http://host.docker.internal:8080/sonarqube-webhook/
+  when: hooks.json.webhooks | selectattr('name', 'equalto', 'jenkins') | list | length == 0
+  no_log: true
+
+# ---------- custom quality gate ----------
+- name: Does the Hisaab quality gate exist?
+  ansible.builtin.uri:
+    url: "http://localhost:9000/api/qualitygates/show?name=Hisaab%20Gate"
+    url_username: admin
+    url_password: "{{ admin_password }}"
+    force_basic_auth: true
+    status_code: [200, 404]
+  register: gate
+  no_log: true
+
+- name: Create the Hisaab quality gate
+  when: gate.status == 404
+  no_log: true
+  block:
+    # start from SonarSource's "Sonar way" (no new bugs/vulnerabilities, hotspots reviewed, ...)
+    - name: Copy the built-in Sonar way gate
+      ansible.builtin.uri:
+        url: http://localhost:9000/api/qualitygates/copy
+        method: POST
+        url_username: admin
+        url_password: "{{ admin_password }}"
+        force_basic_auth: true
+        body_format: form-urlencoded
+        body:
+          sourceName: Sonar way
+          name: Hisaab Gate
+        status_code: [200, 204]
+
+    # ...and make it stricter: overall unit-test coverage must stay at 70% or more
+    - name: Add overall coverage condition
+      ansible.builtin.uri:
+        url: http://localhost:9000/api/qualitygates/create_condition
+        method: POST
+        url_username: admin
+        url_password: "{{ admin_password }}"
+        force_basic_auth: true
+        body_format: form-urlencoded
+        body:
+          gateName: Hisaab Gate
+          metric: coverage
+          op: LT
+          error: "70"
+
+    - name: Make it the default gate
+      ansible.builtin.uri:
+        url: http://localhost:9000/api/qualitygates/set_as_default
+        method: POST
+        url_username: admin
+        url_password: "{{ admin_password }}"
+        force_basic_auth: true
+        body_format: form-urlencoded
+        body: { name: Hisaab Gate }
+        status_code: [200, 204]
