@@ -7,13 +7,15 @@ import os
 import time
 import urllib.request
 
+from selenium.common.exceptions import StaleElementReferenceException
 from selenium.webdriver.common.by import By
 from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.support.ui import Select, WebDriverWait
 
 
 def wait(driver, seconds=15):
-    return WebDriverWait(driver, seconds)
+    # React re-renders replace DOM nodes; retry instead of failing on a stale reference
+    return WebDriverWait(driver, seconds, ignored_exceptions=[StaleElementReferenceException])
 
 
 def by_id(driver, element_id):
@@ -88,8 +90,10 @@ def test_full_khata_flow(driver, base_url, shot):
 
 def test_duplicate_member_is_rejected(driver, base_url, shot):
     driver.get(base_url)
-    by_id(driver, "new-group-name").send_keys(f"Room 12 {int(time.time())}")
+    group = f"Room 12 {int(time.time())}"
+    by_id(driver, "new-group-name").send_keys(group)
     by_id(driver, "create-group").click()
+    wait(driver).until(EC.text_to_be_present_in_element((By.CSS_SELECTOR, "[data-testid=group-title]"), group))
     add_member(driver, "Arooba")
 
     by_id(driver, "member-name").send_keys("arooba")
