@@ -105,6 +105,11 @@ resource "aws_instance" "this" {
     http_tokens = "required" # IMDSv2 only
   }
 
+  # a newer Ubuntu AMI must never make Terraform destroy and rebuild the running server
+  lifecycle {
+    ignore_changes = [ami]
+  }
+
   tags = { Name = "${local.name}-server" }
 }
 
