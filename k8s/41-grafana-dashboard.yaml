@@ -1398,7 +1398,7 @@ data:
         },
         {
           "type": "stat",
-          "title": "Last build number",
+          "title": "Successful builds",
           "id": 29,
           "datasource": {
             "type": "prometheus",
@@ -1447,7 +1447,7 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "default_jenkins_builds_last_build_number{jenkins_job=\"hisaab-cicd\"}",
+              "expr": "default_jenkins_builds_success_build_count_total{jenkins_job=\"hisaab-cicd\"}",
               "refId": "A",
               "instant": false
             }
