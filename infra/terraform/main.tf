@@ -118,7 +118,7 @@ resource "aws_eip" "this" {
 # ---------- hand-off to Ansible ----------
 resource "local_file" "inventory" {
   filename = "${path.module}/../ansible/inventory.ini"
-  content  = templatefile("${path.module}/templates/inventory.tpl", {
+  content = templatefile("${path.module}/templates/inventory.tpl", {
     public_ip  = aws_eip.this.public_ip
     private_ip = aws_instance.this.private_ip
     key_path   = abspath(local_sensitive_file.private_key.filename)
